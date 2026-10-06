@@ -1,0 +1,217 @@
+<?php
+/**
+ * Incremental scan orchestration.
+ *
+ * @package Linkprobe
+ */
+
+namespace AdTodo\WordPress\Linkprobe;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Processes discovery and HTTP checks in short browser-driven batches.
+ */
+final class Scan_Runner {
+	private const STATE_OPTION = 'linkprobe_scan_state';
+
+	/**
+	 * Link repository.
+	 *
+	 * @var Link_Repository
+	 */
+	private Link_Repository $repository;
+
+	/**
+	 * Content scanner.
+	 *
+	 * @var Content_Scanner
+	 */
+	private Content_Scanner $scanner;
+
+	/**
+	 * HTTP checker.
+	 *
+	 * @var HTTP_Checker
+	 */
+	private HTTP_Checker $checker;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Link_Repository $repository Repository.
+	 * @param Content_Scanner $scanner Content scanner.
+	 * @param HTTP_Checker    $checker HTTP checker.
+	 */
+	public function __construct( Link_Repository $repository, Content_Scanner $scanner, HTTP_Checker $checker ) {
+		$this->repository = $repository;
+		$this->scanner    = $scanner;
+		$this->checker    = $checker;
+	}
+
+	/**
+	 * Start a fresh scan.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function start(): array {
+		$this->repository->reset();
+		$state = array(
+			'phase'       => 'discover',
+			'page'        => 1,
+			'posts_seen'  => 0,
+			'links_found' => 0,
+			'started_at'  => time(),
+		);
+		update_option( self::STATE_OPTION, $state, false );
+		return $this->snapshot( $state );
+	}
+
+	/**
+	 * Process one bounded batch.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function process(): array {
+		$state = $this->state();
+
+		if ( 'discover' === $state['phase'] ) {
+			$state = $this->discover_batch( $state );
+		} elseif ( 'check' === $state['phase'] ) {
+			$state = $this->check_batch( $state );
+		}
+
+		update_option( self::STATE_OPTION, $state, false );
+		return $this->snapshot( $state );
+	}
+
+	/**
+	 * Recheck one stored URL immediately.
+	 *
+	 * @param int $link_id Link ID.
+	 * @return bool
+	 */
+	public function recheck( int $link_id ): bool {
+		$row = $this->repository->find( $link_id );
+		if ( null === $row || empty( $row['url'] ) ) {
+			return false;
+		}
+
+		$result = $this->checker->check(
+			(string) $row['url'],
+			isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0
+		);
+		$this->repository->save_result( $link_id, $result );
+		return true;
+	}
+
+	/**
+	 * Current state for UI rendering.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function current(): array {
+		return $this->snapshot( $this->state() );
+	}
+
+	/**
+	 * Discover one page of posts.
+	 *
+	 * @param array<string,mixed> $state State.
+	 * @return array<string,mixed>
+	 */
+	private function discover_batch( array $state ): array {
+		$post_types = array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
+		$query      = new \WP_Query(
+			array(
+				'post_type'              => $post_types,
+				'post_status'            => 'publish',
+				'fields'                 => 'ids',
+				'posts_per_page'         => 20,
+				'paged'                  => absint( $state['page'] ),
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+			)
+		);
+
+		$post_ids = is_array( $query->posts ) ? $query->posts : array();
+		if ( empty( $post_ids ) ) {
+			$state['phase'] = 'check';
+			return $state;
+		}
+
+		foreach ( $post_ids as $post_id ) {
+			$state['links_found'] = absint( $state['links_found'] ) + $this->scanner->discover_post( absint( $post_id ) );
+			$state['posts_seen']  = absint( $state['posts_seen'] ) + 1;
+		}
+
+		$state['page'] = absint( $state['page'] ) + 1;
+		return $state;
+	}
+
+	/**
+	 * Check a small URL batch.
+	 *
+	 * @param array<string,mixed> $state State.
+	 * @return array<string,mixed>
+	 */
+	private function check_batch( array $state ): array {
+		$rows = $this->repository->pending( 3 );
+		if ( empty( $rows ) ) {
+			$state['phase']       = 'done';
+			$state['finished_at'] = time();
+			return $state;
+		}
+
+		foreach ( $rows as $row ) {
+			$link_id = isset( $row['id'] ) ? absint( $row['id'] ) : 0;
+			$url     = isset( $row['url'] ) ? (string) $row['url'] : '';
+			if ( $link_id < 1 || '' === $url ) {
+				continue;
+			}
+
+			$result = $this->checker->check(
+				$url,
+				isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0
+			);
+			$this->repository->save_result( $link_id, $result );
+		}
+
+		return $state;
+	}
+
+	/**
+	 * Read state with safe defaults.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function state(): array {
+		$state = get_option( self::STATE_OPTION, array() );
+		if ( ! is_array( $state ) || empty( $state['phase'] ) ) {
+			return array(
+				'phase'       => 'idle',
+				'page'        => 1,
+				'posts_seen'  => 0,
+				'links_found' => 0,
+			);
+		}
+
+		return $state;
+	}
+
+	/**
+	 * Add current counts to a state payload.
+	 *
+	 * @param array<string,mixed> $state State.
+	 * @return array<string,mixed>
+	 */
+	private function snapshot( array $state ): array {
+		$state['counts'] = $this->repository->counts();
+		return $state;
+	}
+}
