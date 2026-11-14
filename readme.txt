@@ -1,9 +1,9 @@
-=== Upaccn Content Link Health Check ===
+=== ModelGain Content Link Health Check ===
 Tags: broken links, link checker, 404, redirects, site maintenance
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Scan WordPress content for broken and redirected links locally, with clear sourc
 
 == Description ==
 
-Upaccn Content Link Health Check is a focused broken-link diagnostic tool for WordPress content. It scans published posts, pages, and other public post types locally, checks each discovered HTTP or HTTPS link in small batches, and shows exactly which WordPress content contains each URL.
+ModelGain Content Link Health Check is a focused broken-link diagnostic tool for WordPress content. It scans published posts, pages, and other public post types locally, checks each discovered HTTP or HTTPS link in small batches, and shows exactly which WordPress content contains each URL.
 
 The first release deliberately stops at diagnosis. It does not edit posts, create redirects, calculate an SEO score, connect to a cloud crawler, or require an account.
 
@@ -32,7 +32,7 @@ No telemetry is sent. The only external requests are the URL checks you explicit
 
 == External services ==
 
-Upaccn Content Link Health Check sends HTTP requests only when an administrator starts a scan or manually rechecks a URL. The destination URLs come from links already stored in published WordPress content.
+ModelGain Content Link Health Check sends HTTP requests only when an administrator starts a scan or manually rechecks a URL. The destination URLs come from links already stored in published WordPress content.
 
 For each discovered HTTP/HTTPS link, the plugin first sends a HEAD request. If the destination rejects HEAD with HTTP 403 or 405, the plugin may send a bounded GET request with a Range header to obtain enough response information for diagnostics. The request uses a User-Agent containing the plugin version and this site's public home URL. As with ordinary server-to-server HTTP traffic, the destination can observe the originating server IP address.
 
@@ -41,7 +41,7 @@ The plugin does not send WordPress account credentials, cookies, post contents, 
 == Installation ==
 
 1. Upload the plugin or install it from WordPress.org when available.
-2. Activate Upaccn Content Link Health Check from the Plugins screen.
+2. Activate ModelGain Content Link Health Check from the Plugins screen.
 3. Open **Tools → Content Link Health**.
 4. Click **Start fresh scan** and keep the browser page open while the incremental scan runs.
 
@@ -68,6 +68,9 @@ The first request does not automatically follow redirects because the redirect i
 Not in version 0.1.0. The first release scans anchor links stored in WordPress post content. Broader parsers should only be added after real-world demand is validated.
 
 == Changelog ==
+
+= 0.1.1 =
+* Unified the public plugin name and publisher branding under ModelGain. No change to plugin slug, settings, stored data, or behavior.
 
 = 0.1.0 =
 * Added local link discovery for published public post types.
