@@ -17,6 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Admin_Page {
 	private const PAGE_SLUG = 'linkprobe';
 	private const NONCE     = 'linkprobe_scan';
+	private const PER_PAGE  = 50;
 
 	/**
 	 * Link repository.
@@ -155,7 +156,13 @@ final class Admin_Page {
 
 		$state   = $this->runner->current();
 		$counts  = isset( $state['counts'] ) && is_array( $state['counts'] ) ? $state['counts'] : array();
-		$results = $this->repository->results( 100 );
+		$filter  = $this->current_filter();
+		$paged   = isset( $_GET['paged'] ) ? max( 1, absint( wp_unslash( $_GET['paged'] ) ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination of an admin screen.
+		$total   = $this->repository->count_results( $filter );
+		$pages   = max( 1, (int) ceil( $total / self::PER_PAGE ) );
+		$paged   = min( $paged, $pages );
+		$results = $this->repository->results( self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $filter );
+		$running = $this->runner->is_running();
 		?>
 		<div class="wrap linkprobe-wrap">
 			<div class="linkprobe-heading">
@@ -163,7 +170,12 @@ final class Admin_Page {
 					<h1><?php esc_html_e( 'Content Link Health', 'upaccn-content-link-health-check' ); ?></h1>
 					<p class="description"><?php esc_html_e( 'Local, content-first link diagnostics. The plugin reports evidence; it never edits your posts or creates redirects.', 'upaccn-content-link-health-check' ); ?></p>
 				</div>
-				<button type="button" class="button button-primary" id="linkprobe-start-scan"><?php esc_html_e( 'Start fresh scan', 'upaccn-content-link-health-check' ); ?></button>
+				<div class="linkprobe-actions">
+					<?php if ( $running ) : ?>
+						<button type="button" class="button" id="linkprobe-resume-scan"><?php esc_html_e( 'Resume scan', 'upaccn-content-link-health-check' ); ?></button>
+					<?php endif; ?>
+					<button type="button" class="button button-primary" id="linkprobe-start-scan"><?php esc_html_e( 'Start fresh scan', 'upaccn-content-link-health-check' ); ?></button>
+				</div>
 			</div>
 
 			<div class="linkprobe-progress" id="linkprobe-progress" aria-live="polite">
@@ -182,8 +194,9 @@ final class Admin_Page {
 
 			<section class="linkprobe-panel">
 				<h2><?php esc_html_e( 'Results', 'upaccn-content-link-health-check' ); ?></h2>
+				<?php $this->render_filters( $filter, $counts ); ?>
 				<?php if ( empty( $results ) ) : ?>
-					<p><?php esc_html_e( 'No checked URLs yet. Start a scan to discover links in published content.', 'upaccn-content-link-health-check' ); ?></p>
+					<p><?php echo esc_html( $this->count( $counts, 'all' ) > 0 ? __( 'No URLs match this filter.', 'upaccn-content-link-health-check' ) : __( 'No checked URLs yet. Start a scan to discover links in published content.', 'upaccn-content-link-health-check' ) ); ?></p>
 				<?php else : ?>
 					<div class="linkprobe-table-scroll">
 						<table class="widefat striped linkprobe-table">
@@ -201,6 +214,7 @@ final class Admin_Page {
 							</tbody>
 						</table>
 					</div>
+					<?php $this->render_pagination( $filter, $paged, $pages, $total ); ?>
 				<?php endif; ?>
 			</section>
 		</div>
@@ -239,6 +253,116 @@ final class Admin_Page {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'upaccn-content-link-health-check' ) ), 403 );
 		}
+	}
+
+	/**
+	 * Requested result filter from the allow-list.
+	 *
+	 * @return string
+	 */
+	private function current_filter(): string {
+		$filter = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'problems'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter of an admin screen.
+		return array_key_exists( $filter, $this->filters() ) ? $filter : 'problems';
+	}
+
+	/**
+	 * Filter labels.
+	 *
+	 * @return array<string,string>
+	 */
+	private function filters(): array {
+		return array(
+			'problems' => __( 'Needs attention', 'upaccn-content-link-health-check' ),
+			'broken'   => __( 'Broken', 'upaccn-content-link-health-check' ),
+			'redirect' => __( 'Redirects', 'upaccn-content-link-health-check' ),
+			'retry'    => __( 'Retry first', 'upaccn-content-link-health-check' ),
+			'unknown'  => __( 'Unknown', 'upaccn-content-link-health-check' ),
+			'ok'       => __( 'OK', 'upaccn-content-link-health-check' ),
+			'all'      => __( 'All checked', 'upaccn-content-link-health-check' ),
+		);
+	}
+
+	/**
+	 * Render status filter links.
+	 *
+	 * @param string              $current Current filter.
+	 * @param array<string,mixed> $counts Count map.
+	 * @return void
+	 */
+	private function render_filters( string $current, array $counts ): void {
+		$problems = $this->count( $counts, 'broken' ) + $this->count( $counts, 'redirect' ) + $this->count( $counts, 'retry' ) + $this->count( $counts, 'unknown' );
+		$checked  = $this->count( $counts, 'all' ) - $this->count( $counts, 'pending' );
+		echo '<ul class="subsubsub linkprobe-filters">';
+		$items = array();
+		foreach ( $this->filters() as $key => $label ) {
+			if ( 'problems' === $key ) {
+				$number = $problems;
+			} elseif ( 'all' === $key ) {
+				$number = $checked;
+			} else {
+				$number = $this->count( $counts, $key );
+			}
+			$items[] = sprintf(
+				'<li><a href="%1$s"%2$s>%3$s <span class="count">(%4$s)</span></a>',
+				esc_url(
+					add_query_arg(
+						array(
+							'page'   => self::PAGE_SLUG,
+							'status' => $key,
+						),
+						admin_url( 'tools.php' )
+					)
+				),
+				$key === $current ? ' class="current" aria-current="page"' : '',
+				esc_html( $label ),
+				esc_html( number_format_i18n( max( 0, $number ) ) )
+			);
+		}
+		echo implode( " |</li>\n", $items ) . '</li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each item escaped above.
+		echo '</ul><br class="clear" />';
+	}
+
+	/**
+	 * Render pagination links.
+	 *
+	 * @param string $filter Current filter.
+	 * @param int    $paged Current page.
+	 * @param int    $pages Total pages.
+	 * @param int    $total Total matching rows.
+	 * @return void
+	 */
+	private function render_pagination( string $filter, int $paged, int $pages, int $total ): void {
+		if ( $pages < 2 ) {
+			return;
+		}
+		$links = paginate_links(
+			array(
+				'base'      => add_query_arg(
+					array(
+						'page'   => self::PAGE_SLUG,
+						'status' => $filter,
+						'paged'  => '%#%',
+					),
+					admin_url( 'tools.php' )
+				),
+				'format'    => '',
+				'current'   => $paged,
+				'total'     => $pages,
+				'prev_text' => '&lsaquo;',
+				'next_text' => '&rsaquo;',
+			)
+		);
+		printf(
+			'<div class="tablenav bottom"><div class="tablenav-pages"><span class="displaying-num">%1$s</span> %2$s</div></div>',
+			esc_html(
+				sprintf(
+					/* translators: %s: number of URLs. */
+					_n( '%s URL', '%s URLs', $total, 'upaccn-content-link-health-check' ),
+					number_format_i18n( $total )
+				)
+			),
+			wp_kses_post( (string) $links )
+		);
 	}
 
 	/**
@@ -336,7 +460,7 @@ final class Admin_Page {
 			return __( 'Last scan completed.', 'upaccn-content-link-health-check' );
 		}
 		if ( 'discover' === $phase || 'check' === $phase ) {
-			return __( 'A scan is in progress. Keep this page open.', 'upaccn-content-link-health-check' );
+			return __( 'A scan is in progress or was interrupted. Keep this page open, or click Resume scan to continue where it stopped.', 'upaccn-content-link-health-check' );
 		}
 		return __( 'Ready to scan published content.', 'upaccn-content-link-health-check' );
 	}

@@ -108,6 +108,17 @@ final class Scan_Runner {
 	}
 
 	/**
+	 * Whether a scan is currently in progress.
+	 *
+	 * @since 1.0.0
+	 * @return bool
+	 */
+	public function is_running(): bool {
+		$state = $this->state();
+		return in_array( $state['phase'], array( 'discover', 'check' ), true );
+	}
+
+	/**
 	 * Current state for UI rendering.
 	 *
 	 * @return array<string,mixed>
@@ -165,6 +176,18 @@ final class Scan_Runner {
 		if ( empty( $rows ) ) {
 			$state['phase']       = 'done';
 			$state['finished_at'] = time();
+			$state['counts']      = $this->repository->counts();
+
+			/**
+			 * Fires once when a full scan has checked every discovered URL.
+			 *
+			 * Stable extension point for add-ons (history, alerts, exports).
+			 *
+			 * @since 1.0.0
+			 *
+			 * @param array<string,mixed> $state Final scan state including counts.
+			 */
+			do_action( 'linkprobe_scan_completed', $state );
 			return $state;
 		}
 

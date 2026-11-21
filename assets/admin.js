@@ -72,6 +72,18 @@
 		} );
 	}
 
+	const resumeButton = document.getElementById( 'linkprobe-resume-scan' );
+	if ( resumeButton ) {
+		resumeButton.addEventListener( 'click', function () {
+			resumeButton.disabled = true;
+			if ( startButton ) {
+				startButton.disabled = true;
+			}
+			progress.textContent = data.i18n.working;
+			processNext();
+		} );
+	}
+
 	document.addEventListener( 'click', function ( event ) {
 		const button = event.target.closest( '.linkprobe-recheck' );
 		if ( ! button ) {

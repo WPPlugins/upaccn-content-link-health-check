@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Persists deduplicated URLs and their content sources.
  */
 final class Link_Repository {
+	private const STATUSES = array( 'broken', 'redirect', 'retry', 'unknown', 'ok' );
+
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin intentionally uses dedicated ephemeral scan tables; object caching would make diagnostics stale.
 	/**
 	 * Reset all scan data.
@@ -200,19 +202,54 @@ final class Link_Repository {
 	/**
 	 * Get result rows for the admin table.
 	 *
-	 * @param int $limit Maximum rows.
+	 * @param int    $limit Maximum rows.
+	 * @param int    $offset Rows to skip.
+	 * @param string $status Optional status filter, or "problems" for broken/redirect/retry/unknown.
 	 * @return array<int,array<string,mixed>>
 	 */
-	public function results( int $limit = 100 ): array {
+	public function results( int $limit = 100, int $offset = 0, string $status = '' ): array {
 		global $wpdb;
 
-		$sql  = $wpdb->prepare(
-			"SELECT * FROM %i WHERE status <> 'pending' ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d",
-			$this->links_table(),
-			$limit
-		);
-		$rows = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared immediately above with identifier and value placeholders.
+		$limit  = max( 1, min( 500, $limit ) );
+		$offset = max( 0, $offset );
+		$table  = $this->links_table();
+
+		if ( in_array( $status, self::STATUSES, true ) ) {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM %i WHERE status = %s ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $status, $limit, $offset ),
+				ARRAY_A
+			);
+		} elseif ( 'problems' === $status ) {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM %i WHERE status IN ('broken','redirect','retry','unknown') ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
+				ARRAY_A
+			);
+		} else {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT * FROM %i WHERE status <> 'pending' ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
+				ARRAY_A
+			);
+		}
 		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Count rows matching a result filter.
+	 *
+	 * @param string $status Optional status filter, or "problems".
+	 * @return int
+	 */
+	public function count_results( string $status = '' ): int {
+		global $wpdb;
+
+		$table = $this->links_table();
+		if ( in_array( $status, self::STATUSES, true ) ) {
+			return absint( $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE status = %s', $table, $status ) ) );
+		}
+		if ( 'problems' === $status ) {
+			return absint( $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE status IN ('broken','redirect','retry','unknown')", $table ) ) );
+		}
+		return absint( $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE status <> 'pending'", $table ) ) );
 	}
 
 	/**

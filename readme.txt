@@ -3,7 +3,7 @@ Tags: broken links, link checker, 404, redirects, site maintenance
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.1
+Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,9 +24,11 @@ Its key difference is conservative status handling:
 
 This reduces the common failure mode where one blocked or rate-limited request is presented as if a page definitely disappeared.
 
-The plugin uses short browser-driven batches instead of one long PHP request. It deduplicates URLs, keeps a list of source posts for each URL, and lets administrators manually recheck individual results.
+The plugin uses short browser-driven batches instead of one long PHP request. It deduplicates URLs, keeps a list of source posts for each URL, and lets administrators manually recheck individual results. If the browser tab is closed mid-scan, **Resume scan** continues where it stopped.
 
-Version 0.1.0 scans anchor (`href`) links in stored WordPress content. It does not yet crawl rendered page-builder DOM output or validate image/script/style assets.
+Results open on **Needs attention** (Broken, Redirect, Retry and Unknown) and can be filtered by status and paged through, so large sites see every problem link, not only the first screen.
+
+The plugin scans anchor (`href`) links in stored WordPress content. It does not yet crawl rendered page-builder DOM output or validate image/script/style assets.
 
 No telemetry is sent. The only external requests are the URL checks you explicitly start. Scan data is stored in small local diagnostic tables and removed when the plugin is uninstalled.
 
@@ -49,7 +51,7 @@ The plugin does not send WordPress account credentials, cookies, post contents, 
 
 = Does this plugin edit or unlink broken URLs? =
 
-No. Version 0.1.0 is read-only. It gives you source-page evidence so you can decide what to change.
+No. The plugin is read-only. It gives you source-page evidence so you can decide what to change.
 
 = Why is a 403 or 429 response not marked Broken? =
 
@@ -65,9 +67,19 @@ The first request does not automatically follow redirects because the redirect i
 
 = Does it scan images and page-builder rendered output? =
 
-Not in version 0.1.0. The first release scans anchor links stored in WordPress post content. Broader parsers should only be added after real-world demand is validated.
+Not currently. The plugin scans anchor links stored in WordPress post content.
+
+= Is there a Pro version? =
+
+Yes. The free plugin is complete for manual scans and will stay free. The separate ModelGain Content Link Health Check Pro add-on adds unattended scheduled scans, scan history and comparison, an email when new broken links appear, CSV export and WP-CLI commands. See https://modelgain.com/products/content-link-health-check/ for details. The free plugin never asks for a license and has no locked features.
 
 == Changelog ==
+
+= 1.0.0 =
+* Added status filters (Needs attention, Broken, Redirects, Retry first, Unknown, OK, All) and pagination, so every result is reachable on large sites instead of only the first 100.
+* Added Resume scan to continue an interrupted scan without starting over.
+* Added stable add-on hooks: `linkprobe_loaded` and `linkprobe_scan_completed`.
+* No change to stored data, settings or the plugin slug.
 
 = 0.1.1 =
 * Unified the public plugin name and publisher branding under ModelGain. No change to plugin slug, settings, stored data, or behavior.

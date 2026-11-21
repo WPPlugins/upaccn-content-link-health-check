@@ -23,6 +23,20 @@ final class Plugin {
 	private static ?Plugin $instance = null;
 
 	/**
+	 * Link repository.
+	 *
+	 * @var Link_Repository|null
+	 */
+	private ?Link_Repository $repository = null;
+
+	/**
+	 * Scan runner.
+	 *
+	 * @var Scan_Runner|null
+	 */
+	private ?Scan_Runner $runner = null;
+
+	/**
 	 * Get the plugin instance.
 	 *
 	 * @return Plugin
@@ -48,6 +62,38 @@ final class Plugin {
 		$admin      = new Admin_Page( $repository, $runner );
 
 		$admin->register();
+
+		$this->repository = $repository;
+		$this->runner     = $runner;
+
+		/**
+		 * Fires after the free plugin has registered its services.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param Plugin $plugin Plugin instance; use repository() and runner().
+		 */
+		do_action( 'linkprobe_loaded', $this );
+	}
+
+	/**
+	 * Link repository used by the admin screen (add-on API).
+	 *
+	 * @since 1.0.0
+	 * @return Link_Repository|null
+	 */
+	public function repository(): ?Link_Repository {
+		return $this->repository;
+	}
+
+	/**
+	 * Scan runner used by the admin screen (add-on API).
+	 *
+	 * @since 1.0.0
+	 * @return Scan_Runner|null
+	 */
+	public function runner(): ?Scan_Runner {
+		return $this->runner;
 	}
 
 	/**
