@@ -34,6 +34,13 @@ final class Admin_Page {
 	private Scan_Runner $runner;
 
 	/**
+	 * Optional Pro add-on information card.
+	 *
+	 * @var Pro_Notice
+	 */
+	private Pro_Notice $pro_notice;
+
+	/**
 	 * Admin page hook suffix.
 	 *
 	 * @var string
@@ -44,11 +51,13 @@ final class Admin_Page {
 	 * Constructor.
 	 *
 	 * @param Link_Repository $repository Repository.
-	 * @param Scan_Runner     $runner Scan runner.
+	 * @param Scan_Runner     $runner     Scan runner.
+	 * @param Pro_Notice      $pro_notice Pro add-on information card.
 	 */
-	public function __construct( Link_Repository $repository, Scan_Runner $runner ) {
+	public function __construct( Link_Repository $repository, Scan_Runner $runner, Pro_Notice $pro_notice ) {
 		$this->repository = $repository;
 		$this->runner     = $runner;
+		$this->pro_notice = $pro_notice;
 	}
 
 	/**
@@ -217,6 +226,7 @@ final class Admin_Page {
 					<?php $this->render_pagination( $filter, $paged, $pages, $total ); ?>
 				<?php endif; ?>
 			</section>
+			<?php $this->pro_notice->render(); ?>
 		</div>
 		<?php
 	}

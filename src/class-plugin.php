@@ -59,9 +59,11 @@ final class Plugin {
 		$scanner    = new Content_Scanner( new URL_Normalizer(), $repository );
 		$checker    = new HTTP_Checker();
 		$runner     = new Scan_Runner( $repository, $scanner, $checker );
-		$admin      = new Admin_Page( $repository, $runner );
+		$pro_notice = new Pro_Notice();
+		$admin      = new Admin_Page( $repository, $runner, $pro_notice );
 
 		$admin->register();
+		$pro_notice->register();
 
 		$this->repository = $repository;
 		$this->runner     = $runner;
