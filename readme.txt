@@ -4,7 +4,7 @@ Tags: broken links, link checker, broken link checker, 404, redirects
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -106,6 +106,9 @@ Yes. The free plugin is complete for manual scans and will stay free. The separa
 3. Status filters and Recheck for a single link after you fix it.
 
 == Changelog ==
+
+= 1.0.2 =
+* Added canonical Plugin URI and Author URI headers so WordPress.org displays the product homepage link.
 
 = 1.0.1 =
 * Clearer plugin name, description and FAQ for people searching for a broken link checker.
