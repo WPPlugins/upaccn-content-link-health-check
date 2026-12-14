@@ -39,16 +39,25 @@ final class Scan_Runner {
 	private HTTP_Checker $checker;
 
 	/**
+	 * URLs the site owner ignores.
+	 *
+	 * @var Ignore_List
+	 */
+	private Ignore_List $ignored;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param Link_Repository $repository Repository.
-	 * @param Content_Scanner $scanner Content scanner.
-	 * @param HTTP_Checker    $checker HTTP checker.
+	 * @param Link_Repository  $repository Repository.
+	 * @param Content_Scanner  $scanner Content scanner.
+	 * @param HTTP_Checker     $checker HTTP checker.
+	 * @param Ignore_List|null $ignored Ignored URLs (since 2.0.0).
 	 */
-	public function __construct( Link_Repository $repository, Content_Scanner $scanner, HTTP_Checker $checker ) {
+	public function __construct( Link_Repository $repository, Content_Scanner $scanner, HTTP_Checker $checker, ?Ignore_List $ignored = null ) {
 		$this->repository = $repository;
 		$this->scanner    = $scanner;
 		$this->checker    = $checker;
+		$this->ignored    = $ignored ?? new Ignore_List();
 	}
 
 	/**
@@ -99,12 +108,69 @@ final class Scan_Runner {
 			return false;
 		}
 
-		$result = $this->checker->check(
-			(string) $row['url'],
-			isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0
-		);
-		$this->repository->save_result( $link_id, $result );
+		$this->repository->save_result( $link_id, $this->check_url( (string) $row['url'], isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0 ) );
 		return true;
+	}
+
+	/**
+	 * Ignore one stored URL in this and every later scan.
+	 *
+	 * @since 2.0.0
+	 * @param int $link_id Link ID.
+	 * @return bool
+	 */
+	public function ignore( int $link_id ): bool {
+		$row = $this->repository->find( $link_id );
+		if ( null === $row || empty( $row['url'] ) || ! $this->ignored->add( (string) $row['url'] ) ) {
+			return false;
+		}
+		$this->repository->save_result( $link_id, $this->ignored_result() );
+		return true;
+	}
+
+	/**
+	 * Stop ignoring one stored URL and check it again now.
+	 *
+	 * @since 2.0.0
+	 * @param int $link_id Link ID.
+	 * @return bool
+	 */
+	public function restore( int $link_id ): bool {
+		$row = $this->repository->find( $link_id );
+		if ( null === $row || empty( $row['url'] ) ) {
+			return false;
+		}
+		$this->ignored->remove( (string) $row['url'] );
+		return $this->recheck( $link_id );
+	}
+
+	/**
+	 * Check a URL unless the site owner ignores it.
+	 *
+	 * @param string $url URL.
+	 * @param int    $retry_count Existing retry count.
+	 * @return array<string,mixed>
+	 */
+	private function check_url( string $url, int $retry_count ): array {
+		if ( $this->ignored->has( $url ) ) {
+			return $this->ignored_result();
+		}
+		return $this->checker->check( $url, $retry_count );
+	}
+
+	/**
+	 * Result stored for an ignored URL.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function ignored_result(): array {
+		return array(
+			'status'       => 'ignored',
+			'http_code'    => 0,
+			'redirect_url' => '',
+			'message'      => __( 'You chose to ignore this URL. It is not checked until you stop ignoring it.', 'upaccn-content-link-health-check' ),
+			'retry_count'  => 0,
+		);
 	}
 
 	/**
@@ -139,6 +205,7 @@ final class Scan_Runner {
 			array(
 				'post_type'              => $post_types,
 				'post_status'            => 'publish',
+				'has_password'           => false,
 				'fields'                 => 'ids',
 				'posts_per_page'         => 20,
 				'paged'                  => absint( $state['page'] ),
@@ -152,6 +219,8 @@ final class Scan_Runner {
 
 		$post_ids = is_array( $query->posts ) ? $query->posts : array();
 		if ( empty( $post_ids ) ) {
+			// Every public URL is now stored: forget ignored URLs that are no longer in published content.
+			$this->ignored->prune( $this->repository );
 			$state['phase'] = 'check';
 			return $state;
 		}
@@ -198,11 +267,7 @@ final class Scan_Runner {
 				continue;
 			}
 
-			$result = $this->checker->check(
-				$url,
-				isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0
-			);
-			$this->repository->save_result( $link_id, $result );
+			$this->repository->save_result( $link_id, $this->check_url( $url, isset( $row['retry_count'] ) ? absint( $row['retry_count'] ) : 0 ) );
 		}
 
 		return $state;

@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Persists deduplicated URLs and their content sources.
  */
 final class Link_Repository {
-	private const STATUSES = array( 'broken', 'redirect', 'retry', 'unknown', 'ok' );
+	private const STATUSES = array( 'broken', 'redirect', 'retry', 'unknown', 'ok', 'ignored' );
 
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin intentionally uses dedicated ephemeral scan tables; object caching would make diagnostics stale.
 	/**
@@ -28,6 +28,86 @@ final class Link_Repository {
 
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $this->sources_table() ) );
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $this->links_table() ) );
+	}
+
+	/**
+	 * Remove stored links that come from password-protected posts.
+	 *
+	 * Removes the source rows of one post (or of every post that is password-protected,
+	 * not published or deleted),
+	 * then every link that no longer has a source, so protected URLs are neither
+	 * rechecked nor exported.
+	 *
+	 * @since 2.0.0
+	 * @param int $post_id Post ID, or 0 for every post that is not public.
+	 * @return void
+	 */
+	public function purge_protected( int $post_id = 0 ): void {
+		global $wpdb;
+
+		if ( $post_id > 0 ) {
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE post_id = %d', $this->sources_table(), $post_id ) );
+		} else {
+			$wpdb->query(
+				$wpdb->prepare(
+					"DELETE s FROM %i s LEFT JOIN %i p ON p.ID = s.post_id WHERE p.ID IS NULL OR p.post_password <> '' OR p.post_status <> 'publish'",
+					$this->sources_table(),
+					$wpdb->posts
+				)
+			);
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				'DELETE l FROM %i l LEFT JOIN %i s ON s.link_id = l.id WHERE s.id IS NULL',
+				$this->links_table(),
+				$this->sources_table()
+			)
+		);
+	}
+
+	/**
+	 * Normalized URLs stored for one post's sources.
+	 *
+	 * @since 2.0.0
+	 * @param int $post_id Post ID.
+	 * @return string[]
+	 */
+	public function urls_for_post( int $post_id ): array {
+		global $wpdb;
+
+		$sql  = $wpdb->prepare(
+			'SELECT DISTINCT l.url FROM %i l INNER JOIN %i s ON s.link_id = l.id WHERE s.post_id = %d',
+			$this->links_table(),
+			$this->sources_table(),
+			$post_id
+		);
+		$urls = $wpdb->get_col( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared immediately above with identifier and value placeholders.
+		return is_array( $urls ) ? array_values( array_map( 'strval', $urls ) ) : array();
+	}
+
+	/**
+	 * Which of the given URL hashes are stored as links.
+	 *
+	 * @since 2.0.0
+	 * @param string[] $hashes SHA-256 hashes of normalized URLs.
+	 * @return string[] The hashes that have a stored link.
+	 */
+	public function existing_hashes( array $hashes ): array {
+		global $wpdb;
+
+		$hashes = array_values( array_filter( array_map( 'strval', $hashes ), static fn( string $h ): bool => 1 === preg_match( '/^[0-9a-f]{64}$/', $h ) ) );
+		if ( array() === $hashes ) {
+			return array();
+		}
+		$found = array();
+		foreach ( array_chunk( $hashes, 200 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholders are generated for each value.
+			$sql   = $wpdb->prepare( "SELECT url_hash FROM %i WHERE url_hash IN ($placeholders)", array_merge( array( $this->links_table() ), $chunk ) );
+			$found = array_merge( $found, (array) $wpdb->get_col( $sql ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared immediately above.
+		}
+		return array_values( array_unique( array_map( 'strval', $found ) ) );
 	}
 
 	/**
@@ -176,6 +256,7 @@ final class Link_Repository {
 			'broken'   => 0,
 			'retry'    => 0,
 			'unknown'  => 0,
+			'ignored'  => 0,
 		);
 
 		$rows = $wpdb->get_results(
@@ -216,17 +297,17 @@ final class Link_Repository {
 
 		if ( in_array( $status, self::STATUSES, true ) ) {
 			$rows = $wpdb->get_results(
-				$wpdb->prepare( "SELECT * FROM %i WHERE status = %s ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $status, $limit, $offset ),
+				$wpdb->prepare( "SELECT * FROM %i WHERE status = %s ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok','ignored'), id ASC LIMIT %d OFFSET %d", $table, $status, $limit, $offset ),
 				ARRAY_A
 			);
 		} elseif ( 'problems' === $status ) {
 			$rows = $wpdb->get_results(
-				$wpdb->prepare( "SELECT * FROM %i WHERE status IN ('broken','redirect','retry','unknown') ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
+				$wpdb->prepare( "SELECT * FROM %i WHERE status IN ('broken','redirect','retry','unknown') ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok','ignored'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
 				ARRAY_A
 			);
 		} else {
 			$rows = $wpdb->get_results(
-				$wpdb->prepare( "SELECT * FROM %i WHERE status <> 'pending' ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
+				$wpdb->prepare( "SELECT * FROM %i WHERE status <> 'pending' ORDER BY FIELD(status,'broken','redirect','retry','unknown','ok','ignored'), id ASC LIMIT %d OFFSET %d", $table, $limit, $offset ),
 				ARRAY_A
 			);
 		}

@@ -6,7 +6,7 @@
 .linkprobe-metric { background: #fff; border: 1px solid #dcdcde; border-radius: 4px; padding: 14px; }
 .linkprobe-metric span { color: #646970; display: block; font-size: 12px; text-transform: uppercase; }
 .linkprobe-metric strong { display: block; font-size: 26px; margin-top: 5px; }
-.linkprobe-note { margin: 16px 0 !important; }
+.linkprobe-note { color: #50575e; margin: 16px 0 !important; max-width: 760px; }
 .linkprobe-panel { background: #fff; border: 1px solid #dcdcde; margin-top: 16px; padding: 18px; }
 .linkprobe-panel h2 { margin-top: 0; }
 .linkprobe-table-scroll { overflow-x: auto; }
@@ -48,3 +48,17 @@
 	gap: 16px;
 	align-items: center;
 }
+
+.linkprobe-summary { background: #fff; border: 1px solid #dcdcde; border-left-width: 4px; margin: 0 0 16px; padding: 12px 16px; }
+.linkprobe-summary p { margin: 0; }
+.linkprobe-summary p + p { color: #50575e; margin-top: 4px; }
+.linkprobe-summary-title { font-size: 15px; font-weight: 600; }
+.linkprobe-summary--broken { border-left-color: #d63638; }
+.linkprobe-summary--review { border-left-color: #dba617; }
+.linkprobe-summary--ok { border-left-color: #00a32a; }
+.linkprobe-status--ignored { background: #f6f7f7; color: #50575e; }
+.linkprobe-destination { word-break: break-all; }
+.linkprobe-row-actions { white-space: nowrap; }
+.linkprobe-row-actions .button-link { margin-left: 8px; }
+.linkprobe-row-error { color: #b32d2e; font-size: 12px; margin: 6px 0 0; white-space: normal; }
+.linkprobe-empty { color: #50575e; }

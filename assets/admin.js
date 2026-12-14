@@ -19,15 +19,22 @@
 		} ).then( ( response ) => response.json() );
 	}
 
+	function format( template, ...values ) {
+		let index = 0;
+		return String( template )
+			.replace( /%(\d)\$d/g, ( match, position ) => String( values[ Number( position ) - 1 ] ?? 0 ) )
+			.replace( /%d/g, () => String( values[ index++ ] ?? 0 ) );
+	}
+
 	function describe( payload ) {
 		const state = payload && payload.data ? payload.data : {};
 		const counts = state.counts || {};
 		if ( state.phase === 'discover' ) {
-			return `Discovering links… ${ state.posts_seen || 0 } posts inspected.`;
+			return format( data.i18n.discovering, state.posts_seen || 0 );
 		}
 		if ( state.phase === 'check' ) {
 			const checked = ( counts.all || 0 ) - ( counts.pending || 0 );
-			return `Checking URLs… ${ checked } of ${ counts.all || 0 } checked.`;
+			return format( data.i18n.checking, checked, counts.all || 0 );
 		}
 		return data.i18n.done;
 	}
@@ -84,7 +91,33 @@
 		} );
 	}
 
+	function rowFailed( button ) {
+		button.disabled = false;
+		const cell = button.closest( 'td' );
+		if ( cell && ! cell.querySelector( '.linkprobe-row-error' ) ) {
+			const note = document.createElement( 'p' );
+			note.className = 'linkprobe-row-error';
+			note.setAttribute( 'role', 'alert' );
+			note.textContent = data.i18n.rowError;
+			cell.appendChild( note );
+		}
+	}
+
 	document.addEventListener( 'click', function ( event ) {
+		const ignore = event.target.closest( '.linkprobe-ignore' );
+		if ( ignore ) {
+			ignore.disabled = true;
+			request( 'linkprobe_ignore', { link_id: ignore.dataset.linkId || '', mode: ignore.dataset.mode || 'ignore' } )
+				.then( ( payload ) => {
+					if ( ! payload.success ) {
+						throw new Error( 'Ignore failed' );
+					}
+					window.location.reload();
+				} )
+				.catch( () => rowFailed( ignore ) );
+			return;
+		}
+
 		const button = event.target.closest( '.linkprobe-recheck' );
 		if ( ! button ) {
 			return;
@@ -97,8 +130,6 @@
 				}
 				window.location.reload();
 			} )
-			.catch( () => {
-				button.disabled = false;
-			} );
+			.catch( () => rowFailed( button ) );
 	} );
 }() );

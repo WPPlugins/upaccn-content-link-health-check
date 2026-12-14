@@ -93,9 +93,9 @@ final class Pro_Notice {
 			<p><?php echo esc_html__( 'This free plugin stays fully functional. The optional Pro add-on checks your links without you remembering to:', 'upaccn-content-link-health-check' ); ?></p>
 			<ul>
 				<li><?php echo esc_html__( 'Scheduled daily or weekly background scans', 'upaccn-content-link-health-check' ); ?></li>
-				<li><?php echo esc_html__( 'One email when links break that were fine in the previous scan', 'upaccn-content-link-health-check' ); ?></li>
+				<li><?php echo esc_html__( 'One email when links break, naming the posts to edit', 'upaccn-content-link-health-check' ); ?></li>
 				<li><?php echo esc_html__( 'Scan history: newly broken, new redirects and fixed links since the last scan', 'upaccn-content-link-health-check' ); ?></li>
-				<li><?php echo esc_html__( 'CSV export with post title, view and edit links, plus WP-CLI commands', 'upaccn-content-link-health-check' ); ?></li>
+				<li><?php echo esc_html__( 'A list of posts to fix, most broken links first, with CSV download and WP-CLI', 'upaccn-content-link-health-check' ); ?></li>
 			</ul>
 			<p class="linkprobe-pro-actions">
 				<a class="button" href="<?php echo esc_url( self::product_url( 'tool-card' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html__( 'See Pro — from $19.99/year', 'upaccn-content-link-health-check' ); ?></a>

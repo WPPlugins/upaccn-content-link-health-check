@@ -2,26 +2,29 @@
 Contributors: upaccn
 Tags: broken links, link checker, broken link checker, 404, redirects
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 2.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Find broken links and redirects in posts and pages, see exactly where each one is used, and avoid false alarms from rate limits and bot blocks.
+Find broken links, redirects to dead pages and missing images in your content, see which post uses each one, without false alarms.
 
 == Description ==
 
 Broken links frustrate readers, waste crawl budget and make a site look abandoned. Most broken link checkers either need a cloud account or flood you with "broken" results that are really rate limits, logins or bot protection.
 
-ModelGain Content Link Health Check is a lightweight broken link checker that runs on your own WordPress site. It scans links in published posts, pages and other public post types, checks each unique URL in small batches, and shows **which post uses which link**, so fixing takes minutes.
+ModelGain Content Link Health Check is a lightweight broken link checker that runs on your own WordPress site. It scans links and images in published posts, pages and other public post types, checks each unique URL in small batches, and shows **which post uses which link**, so fixing takes minutes.
 
 = Fewer false positives =
 
-* **Broken** is reserved for hard not-found responses: HTTP 404 and 410.
-* **Redirect** highlights 3xx responses and shows the target, so you can update old URLs.
+* **Broken** is reserved for hard not-found responses: HTTP 404 and 410, including a link that redirects to a missing page.
+* **Redirect** means the link still reaches a working page through one or more redirects. The final destination is shown, so you can link to it directly.
 * **Retry** is used for 401/403, 429 rate limits, 5xx server errors and DNS/TLS/network failures, which are often temporary or caused by bot protection.
 * **OK** means the URL responded successfully during the scan.
+* **Ignored** is for links you have checked by hand. They stay out of Needs attention in every later scan until you stop ignoring them.
+
+Servers that answer a HEAD request with 404 or 405 get a small GET request before anything is labelled Broken, so a working page is not reported as missing. If that GET fails, for example with a timeout, the link is retried later instead of being labelled Broken.
 
 One blocked or rate-limited request is never presented as proof that a page disappeared.
 
@@ -32,29 +35,33 @@ One blocked or rate-limited request is never presented as proof that a page disa
 * **Resume scan.** Close the tab mid-scan and continue where it stopped.
 * **Every problem is reachable.** Results open on **Needs attention** (Broken, Redirect, Retry and Unknown), with status filters and pagination for large sites.
 * **Source evidence.** Each URL lists the posts that contain it, with edit links.
+* **Follows redirect chains** up to five hops, catches redirect loops, and checks every hop against private network addresses.
+* **Missing images.** Image sources (`<img src>`) in your content are checked too.
 * **Recheck one link** after you fix it, without rescanning the whole site.
+* **Ignore** a link you know is fine, such as a page behind a login, and it stays ignored after fresh scans.
 * **Read-only.** It never edits posts, unlinks URLs or creates redirects behind your back.
 * **Clean uninstall.** Scan data lives in two small local tables that are removed on uninstall.
 
-The plugin scans anchor (`href`) links stored in WordPress content. It does not crawl rendered page-builder output or check image, script or style assets.
+The plugin scans links (`href`) and images (`src`) stored in WordPress content. It does not crawl rendered page-builder output or check script and style assets.
 
 = Pro add-on: get told when links break =
 
 The free plugin is complete for manual scans and stays free, with no locked features or license prompts. If you would rather not remember to scan, the optional [Pro add-on](https://modelgain.com/products/content-link-health-check/?utm_source=wordpress.org&utm_medium=readme&utm_campaign=clhc-pro) adds:
 
 * Scheduled daily or weekly background scans.
-* One email per scheduled scan, only when links break that were fine in the previous scan (optionally new redirects too).
+* One email per scheduled scan, only when links break that were fine in the previous scan (optionally new redirects too), naming the posts to edit.
+* Posts to fix: every post with broken links, most broken first, with edit links and a one-row-per-post CSV.
 * Scan history (last 20 scans): newly broken links, new redirects and links that were fixed.
 * CSV export of the latest results with post title, view URL and edit URL.
-* WP-CLI: `wp modelgain-clhc scan --fail-on=new-broken`, `history` and `export`.
+* WP-CLI: `wp modelgain-clhc scan --fail-on=new-broken`, `history` and `export --by=post`.
 
 Pro is $19.99 per year or $29.99 once for lifetime use, per site, sold through Freemius.
 
 == External services ==
 
-ModelGain Content Link Health Check sends HTTP requests only when an administrator starts a scan or manually rechecks a URL. The destination URLs come from links already stored in published WordPress content.
+ModelGain Content Link Health Check sends HTTP requests only when an administrator starts a scan or manually rechecks a URL. The destination URLs come from links already stored in published WordPress content. Password-protected posts are skipped: their links and images are never requested, stored or exported, and links an earlier version stored for password-protected, private or unpublished posts are removed on update. When a post gets a password, is made private or stops being published, its stored links are removed at once, any ignored URL that appears only in that post (in its earlier or its new content) is removed from the ignore list, and each full scan forgets ignored URLs that are no longer in published content.
 
-For each discovered HTTP/HTTPS link, the plugin first sends a HEAD request. If the destination rejects HEAD with HTTP 403 or 405, the plugin may send a bounded GET request with a Range header to obtain enough response information for diagnostics. The request uses a User-Agent containing the plugin version and this site's public home URL. As with ordinary server-to-server HTTP traffic, the destination can observe the originating server IP address.
+For each discovered HTTP/HTTPS link or image, the plugin first sends a HEAD request. If the destination answers HEAD with HTTP 403, 404, 405, 410 or 501, the plugin may send a bounded GET request with a Range header to confirm the result. When the destination redirects, the plugin requests each redirect target the same way, up to five redirects per link. Ignored links are not requested. The request uses a User-Agent containing the plugin version and this site's public home URL. As with ordinary server-to-server HTTP traffic, the destination can observe the originating server IP address.
 
 The plugin does not send WordPress account credentials, cookies, post contents, customer data, or a central telemetry payload. Because destinations come from links in the site's own published content, they may belong to many unrelated third-party websites; there is no single external service operator or universal terms/privacy URL for those destinations.
 
@@ -89,23 +96,41 @@ No. Discovery, deduplication, status classification, and scan storage run on you
 
 = Does it follow redirects? =
 
-The first request does not automatically follow redirects because the redirect itself is useful maintenance evidence. The plugin records the redirect response and target when the server provides one.
+Yes, up to five redirects, one at a time. If the chain ends on a working page the link is listed as a Redirect with its final destination. If it ends on a missing page it is listed as Broken, because that is what visitors see. Redirect loops and very long chains are listed as Unknown.
 
-= Does it scan images and page-builder rendered output? =
+= Does it check images? =
 
-Not currently. The plugin scans anchor links stored in WordPress post content.
+Yes. Images inserted in post content (`<img src>`) are checked like links. Images that a theme or page builder adds when the page is rendered are not scanned.
+
+= How do I stop a link from showing up every time? =
+
+Click **Ignore** next to it. Ignored links are not requested again and do not appear under Needs attention, including after a fresh scan. Open the **Ignored** filter and click **Stop ignoring** to check one again.
 
 = Is there a Pro version? =
 
-Yes. The free plugin is complete for manual scans and will stay free. The separate Pro add-on adds scheduled scans, scan history and comparison, an email when new broken links appear, CSV export and WP-CLI commands. The small Pro card on the scan screen can be hidden with one click, and the free plugin never asks for a license.
+Yes. The free plugin is complete for manual scans and will stay free. The separate Pro add-on adds scheduled scans, scan history and comparison, an email naming the posts when new broken links appear, a list of posts to fix, CSV export and WP-CLI commands. The small Pro card on the scan screen can be hidden with one click, and the free plugin never asks for a license.
 
 == Screenshots ==
 
 1. Scan summary and the Needs attention view: broken links, redirects and links to retry.
-2. Each URL with its HTTP evidence, redirect target and the posts that use it.
-3. Status filters and Recheck for a single link after you fix it.
+2. Each URL with its HTTP evidence, final destination and the posts that use it.
+3. Ignored links stay out of Needs attention until you stop ignoring them.
+
+== Upgrade Notice ==
+
+= 2.0.0 =
+Follows redirects to the final page, so a redirect to a missing page is now reported as Broken. Also checks images and lets you ignore links. Run a fresh scan after updating.
 
 == Changelog ==
+
+= 2.0.0 =
+* New: redirects are followed up to five hops. A link that redirects to a missing page is now Broken instead of a harmless Redirect, and loops are flagged.
+* New: image sources in post content are checked, so missing images show up with the post that uses them.
+* New: Ignore a link you have checked by hand. It stays ignored after fresh scans until you stop ignoring it or the link is no longer in published content.
+* Privacy: password-protected posts are no longer scanned. Links stored for them by earlier versions are removed on update, and a post's stored links, and ignored URLs found only in that post, are removed as soon as it gets a password, is made private or stops being published.
+* Improved: a server that answers HEAD with 404 gets a small GET request first, so working pages on servers without HEAD support are no longer reported as broken.
+* Improved: a one-line summary after each scan that counts only checked links as working, when the last scan finished, clearer empty states and translatable progress messages.
+* Compatibility: tested with WordPress 7.2 (PHP 8.3) and 6.9 (minimum). Existing results and settings are kept. The new linkprobe_ignored_urls option is removed on uninstall.
 
 = 1.0.2 =
 * Added canonical Plugin URI and Author URI headers so WordPress.org displays the product homepage link.

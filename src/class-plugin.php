@@ -55,15 +55,39 @@ final class Plugin {
 	 * @return void
 	 */
 	public function register(): void {
+		Installer::maybe_upgrade();
+
 		$repository = new Link_Repository();
 		$scanner    = new Content_Scanner( new URL_Normalizer(), $repository );
 		$checker    = new HTTP_Checker();
-		$runner     = new Scan_Runner( $repository, $scanner, $checker );
+		$ignored    = new Ignore_List();
+		$runner     = new Scan_Runner( $repository, $scanner, $checker, $ignored );
 		$pro_notice = new Pro_Notice();
 		$admin      = new Admin_Page( $repository, $runner, $pro_notice );
 
 		$admin->register();
 		$pro_notice->register();
+
+		add_action(
+			'save_post',
+			static function ( $post_id, $post ) use ( $repository, $scanner, $ignored ): void {
+				if ( ! $post instanceof \WP_Post || wp_is_post_revision( $post ) || wp_is_post_autosave( $post ) ) {
+					return;
+				}
+				// Only public posts are scanned. When a post gets a password, is made
+				// private or stops being published, drop its stored links at once and
+				// forget ignored URLs found only in it: both the URLs stored from its
+				// earlier content and the URLs in the content just saved.
+				if ( 'publish' === $post->post_status && '' === (string) $post->post_password ) {
+					return;
+				}
+				$urls = array_merge( $repository->urls_for_post( (int) $post_id ), $scanner->urls_in_post( (int) $post_id ) );
+				$repository->purge_protected( (int) $post_id );
+				$ignored->forget_unless_stored( array_values( array_unique( $urls ) ), $repository );
+			},
+			10,
+			2
+		);
 
 		$this->repository = $repository;
 		$this->runner     = $runner;

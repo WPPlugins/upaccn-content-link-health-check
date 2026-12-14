@@ -57,6 +57,23 @@ final class Installer {
 
 		dbDelta( $sql_links );
 		dbDelta( $sql_sources );
+		( new Link_Repository() )->purge_protected();
 		update_option( 'linkprobe_db_version', ADTODO_LINKPROBE_VERSION, false );
+	}
+
+	/**
+	 * Run the installer once after a plugin update.
+	 *
+	 * WordPress does not run activation hooks on update, so an update from an
+	 * earlier version updates the tables and removes stored links of
+	 * password-protected posts here.
+	 *
+	 * @since 2.0.0
+	 * @return void
+	 */
+	public static function maybe_upgrade(): void {
+		if ( ADTODO_LINKPROBE_VERSION !== get_option( 'linkprobe_db_version' ) ) {
+			self::activate();
+		}
 	}
 }

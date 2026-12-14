@@ -19,4 +19,5 @@ $wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $adtodo_linkprobe_links
 
 delete_option( 'linkprobe_db_version' );
 delete_option( 'linkprobe_scan_state' );
+delete_option( 'linkprobe_ignored_urls' );
 delete_metadata( 'user', 0, 'linkprobe_pro_card_dismissed', '', true );

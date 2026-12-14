@@ -71,6 +71,7 @@ final class Admin_Page {
 		add_action( 'wp_ajax_linkprobe_start_scan', array( $this, 'ajax_start_scan' ) );
 		add_action( 'wp_ajax_linkprobe_process_batch', array( $this, 'ajax_process_batch' ) );
 		add_action( 'wp_ajax_linkprobe_recheck', array( $this, 'ajax_recheck' ) );
+		add_action( 'wp_ajax_linkprobe_ignore', array( $this, 'ajax_ignore' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( ADTODO_LINKPROBE_FILE ), array( $this, 'action_links' ) );
 	}
 
@@ -144,10 +145,15 @@ final class Admin_Page {
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::NONCE ),
 				'i18n'    => array(
-					'starting' => __( 'Starting scan…', 'upaccn-content-link-health-check' ),
-					'working'  => __( 'Scanning…', 'upaccn-content-link-health-check' ),
-					'done'     => __( 'Scan complete. Refreshing results…', 'upaccn-content-link-health-check' ),
-					'error'    => __( 'The scan request failed. You can safely start again.', 'upaccn-content-link-health-check' ),
+					'starting'    => __( 'Starting scan…', 'upaccn-content-link-health-check' ),
+					'working'     => __( 'Scanning…', 'upaccn-content-link-health-check' ),
+					/* translators: %d: number of posts inspected so far. */
+					'discovering' => __( 'Finding links… %d posts read.', 'upaccn-content-link-health-check' ),
+					/* translators: 1: URLs checked so far, 2: URLs found. */
+					'checking'    => __( 'Checking links… %1$d of %2$d checked.', 'upaccn-content-link-health-check' ),
+					'done'        => __( 'Scan complete. Refreshing results…', 'upaccn-content-link-health-check' ),
+					'error'       => __( 'The scan request failed. You can safely start again.', 'upaccn-content-link-health-check' ),
+					'rowError'    => __( 'That did not work. Reload the page and try again.', 'upaccn-content-link-health-check' ),
 				),
 			)
 		);
@@ -177,7 +183,7 @@ final class Admin_Page {
 			<div class="linkprobe-heading">
 				<div>
 					<h1><?php esc_html_e( 'Content Link Health', 'upaccn-content-link-health-check' ); ?></h1>
-					<p class="description"><?php esc_html_e( 'Local, content-first link diagnostics. The plugin reports evidence; it never edits your posts or creates redirects.', 'upaccn-content-link-health-check' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Finds broken links, redirects and missing images in your published content, and shows which post to edit.', 'upaccn-content-link-health-check' ); ?></p>
 				</div>
 				<div class="linkprobe-actions">
 					<?php if ( $running ) : ?>
@@ -191,6 +197,8 @@ final class Admin_Page {
 				<?php echo esc_html( $this->state_label( $state ) ); ?>
 			</div>
 
+			<?php $this->render_summary( $state, $counts, $running ); ?>
+
 			<div class="linkprobe-metrics">
 				<?php $this->metric( __( 'URLs', 'upaccn-content-link-health-check' ), $this->count( $counts, 'all' ) ); ?>
 				<?php $this->metric( __( 'Broken', 'upaccn-content-link-health-check' ), $this->count( $counts, 'broken' ) ); ?>
@@ -199,13 +207,13 @@ final class Admin_Page {
 				<?php $this->metric( __( 'OK', 'upaccn-content-link-health-check' ), $this->count( $counts, 'ok' ) ); ?>
 			</div>
 
-			<div class="notice notice-info inline linkprobe-note"><p><?php esc_html_e( 'Only 404 and 410 are labeled Broken. Authentication failures, rate limits, server errors and network failures are labeled Retry first to reduce false positives.', 'upaccn-content-link-health-check' ); ?></p></div>
+			<p class="linkprobe-note"><?php esc_html_e( 'A link is Broken only when the page, or the page it redirects to, answers 404 or 410. Sign-in walls, rate limits, server errors and timeouts are listed as Retry first, because they are often temporary.', 'upaccn-content-link-health-check' ); ?></p>
 
 			<section class="linkprobe-panel">
 				<h2><?php esc_html_e( 'Results', 'upaccn-content-link-health-check' ); ?></h2>
 				<?php $this->render_filters( $filter, $counts ); ?>
 				<?php if ( empty( $results ) ) : ?>
-					<p><?php echo esc_html( $this->count( $counts, 'all' ) > 0 ? __( 'No URLs match this filter.', 'upaccn-content-link-health-check' ) : __( 'No checked URLs yet. Start a scan to discover links in published content.', 'upaccn-content-link-health-check' ) ); ?></p>
+					<p class="linkprobe-empty"><?php echo esc_html( $this->empty_message( $filter, $counts ) ); ?></p>
 				<?php else : ?>
 					<div class="linkprobe-table-scroll">
 						<table class="widefat striped linkprobe-table">
@@ -253,6 +261,18 @@ final class Admin_Page {
 		wp_send_json_success( array( 'message' => __( 'Recheck complete.', 'upaccn-content-link-health-check' ) ) );
 	}
 
+	/** AJAX: ignore a URL, or stop ignoring it. @return void */
+	public function ajax_ignore(): void {
+		$this->authorize_ajax();
+		$link_id = isset( $_POST['link_id'] ) ? absint( wp_unslash( $_POST['link_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+		$mode    = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : 'ignore'; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+		$done    = $link_id > 0 && ( 'restore' === $mode ? $this->runner->restore( $link_id ) : $this->runner->ignore( $link_id ) );
+		if ( ! $done ) {
+			wp_send_json_error( array( 'message' => __( 'The URL could not be updated.', 'upaccn-content-link-health-check' ) ), 400 );
+		}
+		wp_send_json_success( array( 'mode' => 'restore' === $mode ? 'restore' : 'ignore' ) );
+	}
+
 	/**
 	 * Check AJAX permissions.
 	 *
@@ -288,6 +308,7 @@ final class Admin_Page {
 			'retry'    => __( 'Retry first', 'upaccn-content-link-health-check' ),
 			'unknown'  => __( 'Unknown', 'upaccn-content-link-health-check' ),
 			'ok'       => __( 'OK', 'upaccn-content-link-health-check' ),
+			'ignored'  => __( 'Ignored', 'upaccn-content-link-health-check' ),
 			'all'      => __( 'All checked', 'upaccn-content-link-health-check' ),
 		);
 	}
@@ -405,7 +426,7 @@ final class Admin_Page {
 		?>
 		<tr>
 			<td>
-				<span class="linkprobe-status linkprobe-status--<?php echo esc_attr( sanitize_html_class( $status ) ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span>
+				<span class="linkprobe-status linkprobe-status--<?php echo esc_attr( sanitize_html_class( $status ) ); ?>"><?php echo esc_html( $this->status_label( $status ) ); ?></span>
 				<?php if ( $code > 0 ) : ?>
 					<div class="linkprobe-subtle">HTTP <?php echo esc_html( (string) $code ); ?></div>
 				<?php endif; ?>
@@ -413,12 +434,31 @@ final class Admin_Page {
 			<td>
 				<a href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener noreferrer"><code><?php echo esc_html( $url ); ?></code></a>
 				<?php if ( '' !== $redirect ) : ?>
-					<div class="linkprobe-subtle"><?php echo esc_html( sprintf( '→ %s', $redirect ) ); ?></div>
+					<div class="linkprobe-subtle linkprobe-destination">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %s: URL the link ends up on. */
+								__( 'Ends at %s', 'upaccn-content-link-health-check' ),
+								$redirect
+							)
+						);
+						?>
+					</div>
 				<?php endif; ?>
 			</td>
 			<td><?php echo esc_html( $message ); ?></td>
 			<td><?php $this->render_sources( $sources ); ?></td>
-			<td><button type="button" class="button button-small linkprobe-recheck" data-link-id="<?php echo esc_attr( (string) $link_id ); ?>"><?php esc_html_e( 'Recheck', 'upaccn-content-link-health-check' ); ?></button></td>
+			<td class="linkprobe-row-actions">
+				<?php if ( 'ignored' === $status ) : ?>
+					<button type="button" class="button button-small linkprobe-ignore" data-mode="restore" data-link-id="<?php echo esc_attr( (string) $link_id ); ?>"><?php esc_html_e( 'Stop ignoring', 'upaccn-content-link-health-check' ); ?></button>
+				<?php else : ?>
+					<button type="button" class="button button-small linkprobe-recheck" data-link-id="<?php echo esc_attr( (string) $link_id ); ?>"><?php esc_html_e( 'Recheck', 'upaccn-content-link-health-check' ); ?></button>
+					<?php if ( 'ok' !== $status ) : ?>
+						<button type="button" class="button-link linkprobe-ignore" data-mode="ignore" data-link-id="<?php echo esc_attr( (string) $link_id ); ?>"><?php esc_html_e( 'Ignore', 'upaccn-content-link-health-check' ); ?></button>
+					<?php endif; ?>
+				<?php endif; ?>
+			</td>
 		</tr>
 		<?php
 	}
@@ -452,7 +492,13 @@ final class Admin_Page {
 		if ( count( $sources ) > 5 ) {
 			printf(
 				'<li class="linkprobe-subtle">%s</li>',
-				esc_html( sprintf( '+%d more', count( $sources ) - 5 ) )
+				esc_html(
+					sprintf(
+						/* translators: %d: number of further posts. */
+						__( '+%d more', 'upaccn-content-link-health-check' ),
+						count( $sources ) - 5
+					)
+				)
 			);
 		}
 		echo '</ul>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static markup.
@@ -467,12 +513,154 @@ final class Admin_Page {
 	private function state_label( array $state ): string {
 		$phase = isset( $state['phase'] ) ? (string) $state['phase'] : 'idle';
 		if ( 'done' === $phase ) {
+			$finished = isset( $state['finished_at'] ) ? absint( $state['finished_at'] ) : 0;
+			if ( $finished > 0 ) {
+				return sprintf(
+					/* translators: %s: time since the scan, e.g. "2 hours". */
+					__( 'Last scan finished %s ago.', 'upaccn-content-link-health-check' ),
+					human_time_diff( $finished )
+				);
+			}
 			return __( 'Last scan completed.', 'upaccn-content-link-health-check' );
 		}
 		if ( 'discover' === $phase || 'check' === $phase ) {
 			return __( 'A scan is in progress or was interrupted. Keep this page open, or click Resume scan to continue where it stopped.', 'upaccn-content-link-health-check' );
 		}
 		return __( 'Ready to scan published content.', 'upaccn-content-link-health-check' );
+	}
+
+	/**
+	 * Render the one-line answer above the numbers.
+	 *
+	 * @param array<string,mixed> $state State.
+	 * @param array<string,mixed> $counts Count map.
+	 * @param bool                $running Whether a scan is in progress.
+	 * @return void
+	 */
+	private function render_summary( array $state, array $counts, bool $running ): void {
+		$all      = $this->count( $counts, 'all' );
+		$broken   = $this->count( $counts, 'broken' );
+		$problems = $this->count( $counts, 'redirect' ) + $this->count( $counts, 'retry' ) + $this->count( $counts, 'unknown' );
+		$working  = $this->count( $counts, 'ok' );
+		$ignored  = $this->count( $counts, 'ignored' );
+		$unseen   = max( 0, $all - $working - $ignored - $broken - $problems );
+
+		if ( $running || 0 === $all || 'done' !== ( $state['phase'] ?? '' ) ) {
+			return;
+		}
+
+		if ( $broken > 0 ) {
+			$class = 'broken';
+			$text  = sprintf(
+				/* translators: %s: number of broken links. */
+				_n( '%s broken link needs fixing.', '%s broken links need fixing.', $broken, 'upaccn-content-link-health-check' ),
+				number_format_i18n( $broken )
+			);
+			$hint = __( 'Open the post under Used in, then update or remove the link.', 'upaccn-content-link-health-check' );
+		} elseif ( $problems > 0 ) {
+			$class = 'review';
+			$text  = __( 'No broken links found.', 'upaccn-content-link-health-check' );
+			$hint  = sprintf(
+				/* translators: %s: number of URLs. */
+				_n( '%s link redirects or did not answer clearly. Worth a look when you have time.', '%s links redirect or did not answer clearly. Worth a look when you have time.', $problems, 'upaccn-content-link-health-check' ),
+				number_format_i18n( $problems )
+			);
+		} elseif ( 0 === $working ) {
+			$class = 'review';
+			$text  = __( 'No links were checked.', 'upaccn-content-link-health-check' );
+			$hint  = $this->unchecked_hint( $ignored, $unseen );
+		} else {
+			$class = 'ok';
+			$text  = sprintf(
+				/* translators: %s: number of URLs that were checked and work. */
+				_n( 'The %s checked link works.', 'All %s checked links work.', $working, 'upaccn-content-link-health-check' ),
+				number_format_i18n( $working )
+			);
+			if ( $working === $all ) {
+				$text = sprintf(
+					/* translators: %s: number of URLs. */
+					_n( 'The %s link in your content works.', 'All %s links in your content work.', $all, 'upaccn-content-link-health-check' ),
+					number_format_i18n( $all )
+				);
+			}
+			$hint = $this->unchecked_hint( $ignored, $unseen );
+		}
+		?>
+		<div class="linkprobe-summary linkprobe-summary--<?php echo esc_attr( $class ); ?>">
+			<p class="linkprobe-summary-title"><?php echo esc_html( $text ); ?></p>
+			<?php if ( '' !== $hint ) : ?>
+				<p><?php echo esc_html( $hint ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Say which links the summary leaves out.
+	 *
+	 * @param int $ignored Links the site owner ignores.
+	 * @param int $unseen  Links not checked yet.
+	 * @return string
+	 */
+	private function unchecked_hint( int $ignored, int $unseen ): string {
+		$parts = array();
+		if ( $ignored > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: number of ignored URLs. */
+				_n( '%s link is ignored and was not checked.', '%s links are ignored and were not checked.', $ignored, 'upaccn-content-link-health-check' ),
+				number_format_i18n( $ignored )
+			);
+		}
+		if ( $unseen > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: number of URLs. */
+				_n( '%s link has not been checked yet.', '%s links have not been checked yet.', $unseen, 'upaccn-content-link-health-check' ),
+				number_format_i18n( $unseen )
+			);
+		}
+		return implode( ' ', $parts );
+	}
+
+	/**
+	 * Message for an empty result list.
+	 *
+	 * @param string              $filter Current filter.
+	 * @param array<string,mixed> $counts Count map.
+	 * @return string
+	 */
+	private function empty_message( string $filter, array $counts ): string {
+		if ( 0 === $this->count( $counts, 'all' ) ) {
+			return __( 'No links checked yet. Start a scan to check the links and images in your published content.', 'upaccn-content-link-health-check' );
+		}
+		if ( 'problems' === $filter ) {
+			if ( $this->count( $counts, 'ignored' ) > 0 ) {
+				return __( 'Nothing needs attention. Every checked link answered normally; ignored links are not checked.', 'upaccn-content-link-health-check' );
+			}
+			return __( 'Nothing needs attention. Every link answered normally.', 'upaccn-content-link-health-check' );
+		}
+		if ( 'ignored' === $filter ) {
+			return __( 'You are not ignoring any links. Use Ignore on a result you have already checked by hand.', 'upaccn-content-link-health-check' );
+		}
+		return __( 'No links match this filter.', 'upaccn-content-link-health-check' );
+	}
+
+	/**
+	 * Translated status label.
+	 *
+	 * @param string $status Status key.
+	 * @return string
+	 */
+	private function status_label( string $status ): string {
+		$labels = array(
+			'broken'   => __( 'Broken', 'upaccn-content-link-health-check' ),
+			'redirect' => __( 'Redirect', 'upaccn-content-link-health-check' ),
+			'retry'    => __( 'Retry first', 'upaccn-content-link-health-check' ),
+			'unknown'  => __( 'Unknown', 'upaccn-content-link-health-check' ),
+			'ok'       => __( 'OK', 'upaccn-content-link-health-check' ),
+			'ignored'  => __( 'Ignored', 'upaccn-content-link-health-check' ),
+			'pending'  => __( 'Waiting', 'upaccn-content-link-health-check' ),
+		);
+		return $labels[ $status ] ?? __( 'Unknown', 'upaccn-content-link-health-check' );
 	}
 
 	/**
