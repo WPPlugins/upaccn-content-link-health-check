@@ -41,6 +41,13 @@ final class Admin_Page {
 	private Pro_Notice $pro_notice;
 
 	/**
+	 * Remediation handoff builder.
+	 *
+	 * @var Handoff_Builder
+	 */
+	private Handoff_Builder $handoff;
+
+	/**
 	 * Admin page hook suffix.
 	 *
 	 * @var string
@@ -50,14 +57,16 @@ final class Admin_Page {
 	/**
 	 * Constructor.
 	 *
-	 * @param Link_Repository $repository Repository.
-	 * @param Scan_Runner     $runner     Scan runner.
-	 * @param Pro_Notice      $pro_notice Pro add-on information card.
+	 * @param Link_Repository      $repository Repository.
+	 * @param Scan_Runner          $runner     Scan runner.
+	 * @param Pro_Notice           $pro_notice Pro add-on information card.
+	 * @param Handoff_Builder|null $handoff    Remediation handoff builder (since 2.1.0).
 	 */
-	public function __construct( Link_Repository $repository, Scan_Runner $runner, Pro_Notice $pro_notice ) {
+	public function __construct( Link_Repository $repository, Scan_Runner $runner, Pro_Notice $pro_notice, ?Handoff_Builder $handoff = null ) {
 		$this->repository = $repository;
 		$this->runner     = $runner;
 		$this->pro_notice = $pro_notice;
+		$this->handoff    = $handoff ?? new Handoff_Builder( $repository );
 	}
 
 	/**
@@ -72,6 +81,7 @@ final class Admin_Page {
 		add_action( 'wp_ajax_linkprobe_process_batch', array( $this, 'ajax_process_batch' ) );
 		add_action( 'wp_ajax_linkprobe_recheck', array( $this, 'ajax_recheck' ) );
 		add_action( 'wp_ajax_linkprobe_ignore', array( $this, 'ajax_ignore' ) );
+		add_action( 'wp_ajax_linkprobe_handoff', array( $this, 'ajax_handoff' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( ADTODO_LINKPROBE_FILE ), array( $this, 'action_links' ) );
 	}
 
@@ -138,22 +148,68 @@ final class Admin_Page {
 			true
 		);
 
+		$state   = $this->runner->current();
+		$counts  = isset( $state['counts'] ) && is_array( $state['counts'] ) ? $state['counts'] : array();
+		$checked = max( 0, $this->count( $counts, 'all' ) - $this->count( $counts, 'pending' ) );
+		$handoff = ( ! $this->runner->is_running() && $checked > 0 ) ? $this->handoff->build( $state ) : null;
+
 		wp_localize_script(
 			'linkprobe-admin',
 			'LinkProbeData',
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::NONCE ),
+				'handoff' => $handoff,
 				'i18n'    => array(
-					'starting'    => __( 'Starting scan…', 'upaccn-content-link-health-check' ),
-					'working'     => __( 'Scanning…', 'upaccn-content-link-health-check' ),
+					'starting'             => __( 'Starting scan…', 'upaccn-content-link-health-check' ),
+					'working'              => __( 'Scanning…', 'upaccn-content-link-health-check' ),
 					/* translators: %d: number of posts inspected so far. */
-					'discovering' => __( 'Finding links… %d posts read.', 'upaccn-content-link-health-check' ),
+					'discovering'          => __( 'Finding links… %d posts read.', 'upaccn-content-link-health-check' ),
 					/* translators: 1: URLs checked so far, 2: URLs found. */
-					'checking'    => __( 'Checking links… %1$d of %2$d checked.', 'upaccn-content-link-health-check' ),
-					'done'        => __( 'Scan complete. Refreshing results…', 'upaccn-content-link-health-check' ),
-					'error'       => __( 'The scan request failed. You can safely start again.', 'upaccn-content-link-health-check' ),
-					'rowError'    => __( 'That did not work. Reload the page and try again.', 'upaccn-content-link-health-check' ),
+					'checking'             => __( 'Checking links… %1$d of %2$d checked.', 'upaccn-content-link-health-check' ),
+					'done'                 => __( 'Scan complete. Refreshing results…', 'upaccn-content-link-health-check' ),
+					'error'                => __( 'The scan request failed. You can safely start again.', 'upaccn-content-link-health-check' ),
+					'rowError'             => __( 'That did not work. Reload the page and try again.', 'upaccn-content-link-health-check' ),
+					'handoffUpdating'      => __( 'Updating preview…', 'upaccn-content-link-health-check' ),
+					'handoffUpdated'       => __( 'Preview updated.', 'upaccn-content-link-health-check' ),
+					'handoffError'         => __( 'Could not update the preview. Reload the page and try again.', 'upaccn-content-link-health-check' ),
+					'handoffCopied'        => __( 'Copied handoff summary to clipboard.', 'upaccn-content-link-health-check' ),
+					'handoffCopyError'     => __( 'Copy failed. Select the preview text and copy it manually.', 'upaccn-content-link-health-check' ),
+					'handoffPdfDownloaded' => __( 'Downloaded standalone PDF summary.', 'upaccn-content-link-health-check' ),
+					'handoffPdfError'      => __( 'Could not generate the PDF file. Copy the plain text preview instead.', 'upaccn-content-link-health-check' ),
+					'handoffModeSummary'   => __( 'Closed summary only (fixed labels and counts)', 'upaccn-content-link-health-check' ),
+					/* translators: 1: opaque items shown, 2: total matching links. */
+					'handoffModeItems'     => __( 'Opt-in checklist: %1$d of %2$d opaque items', 'upaccn-content-link-health-check' ),
+					'handoffDomainsOn'     => __( 'Public external domains on', 'upaccn-content-link-health-check' ),
+					'handoffAttrOn'        => __( 'Attribution footer on', 'upaccn-content-link-health-check' ),
+					'handoffAttrOff'       => __( 'Attribution footer off', 'upaccn-content-link-health-check' ),
+					'pdfHeading'           => __( 'Content Link Health Summary', 'upaccn-content-link-health-check' ),
+					'pdfScope'             => __( 'Scope', 'upaccn-content-link-health-check' ),
+					'pdfScanned'           => __( 'Scanned', 'upaccn-content-link-health-check' ),
+					'pdfPrivacy'           => __( 'Privacy', 'upaccn-content-link-health-check' ),
+					'pdfChecked'           => __( 'Checked', 'upaccn-content-link-health-check' ),
+					'pdfBroken'            => __( 'Broken', 'upaccn-content-link-health-check' ),
+					'pdfRedirects'         => __( 'Redirects', 'upaccn-content-link-health-check' ),
+					'pdfRetry'             => __( 'Retry / Unknown', 'upaccn-content-link-health-check' ),
+					'pdfOk'                => __( 'OK', 'upaccn-content-link-health-check' ),
+					'pdfIgnored'           => __( 'Ignored', 'upaccn-content-link-health-check' ),
+					'pdfBucketsHeading'    => __( 'Priority Breakdown (Aggregated)', 'upaccn-content-link-health-check' ),
+					'pdfColStatus'         => __( 'Status', 'upaccn-content-link-health-check' ),
+					'pdfColHttp'           => __( 'HTTP Code', 'upaccn-content-link-health-check' ),
+					'pdfColLinks'          => __( 'Links', 'upaccn-content-link-health-check' ),
+					'pdfColPostRefs'       => __( 'Post Refs', 'upaccn-content-link-health-check' ),
+					'pdfColAction'         => __( 'Recommended Action', 'upaccn-content-link-health-check' ),
+					'pdfItemsHeading'      => __( 'Admin-Only Item Checklist (Opt-In)', 'upaccn-content-link-health-check' ),
+					'pdfColItemRef'        => __( 'Item Ref', 'upaccn-content-link-health-check' ),
+					'pdfColExternalHost'   => __( 'External Domain', 'upaccn-content-link-health-check' ),
+					'pdfColPublicPosts'    => __( 'Public Post IDs', 'upaccn-content-link-health-check' ),
+					'pdfNoHttpCode'        => __( 'None', 'upaccn-content-link-health-check' ),
+					'pdfEmptyAll'          => __( 'No broken links, redirects, or items requiring manual review were found in this scan.', 'upaccn-content-link-health-check' ),
+					'pdfEmptyBroken'       => __( 'No broken links were found in this scan.', 'upaccn-content-link-health-check' ),
+					/* translators: %d: number of additional public posts. */
+					'pdfMoreSources'       => __( '+%d more', 'upaccn-content-link-health-check' ),
+					/* translators: 1: rows shown, 2: total matching rows. */
+					'pdfTruncated'         => __( 'Showing the first %1$d prioritized items out of %2$d matching links.', 'upaccn-content-link-health-check' ),
 				),
 			)
 		);
@@ -178,6 +234,8 @@ final class Admin_Page {
 		$paged   = min( $paged, $pages );
 		$results = $this->repository->results( self::PER_PAGE, ( $paged - 1 ) * self::PER_PAGE, $filter );
 		$running = $this->runner->is_running();
+		$checked = max( 0, $this->count( $counts, 'all' ) - $this->count( $counts, 'pending' ) );
+		$handoff = ( ! $running && $checked > 0 ) ? $this->handoff->build( $state ) : null;
 		?>
 		<div class="wrap linkprobe-wrap">
 			<div class="linkprobe-heading">
@@ -186,6 +244,9 @@ final class Admin_Page {
 					<p class="description"><?php esc_html_e( 'Finds broken links, redirects and missing images in your published content, and shows which post to edit.', 'upaccn-content-link-health-check' ); ?></p>
 				</div>
 				<div class="linkprobe-actions">
+					<?php if ( null !== $handoff ) : ?>
+						<button type="button" class="button" id="linkprobe-handoff-toggle" aria-expanded="false" aria-controls="linkprobe-handoff-details"><?php esc_html_e( 'Share handoff', 'upaccn-content-link-health-check' ); ?></button>
+					<?php endif; ?>
 					<?php if ( $running ) : ?>
 						<button type="button" class="button" id="linkprobe-resume-scan"><?php esc_html_e( 'Resume scan', 'upaccn-content-link-health-check' ); ?></button>
 					<?php endif; ?>
@@ -208,6 +269,12 @@ final class Admin_Page {
 			</div>
 
 			<p class="linkprobe-note"><?php esc_html_e( 'A link is Broken only when the page, or the page it redirects to, answers 404 or 410. Sign-in walls, rate limits, server errors and timeouts are listed as Retry first, because they are often temporary.', 'upaccn-content-link-health-check' ); ?></p>
+
+			<?php
+			if ( null !== $handoff ) {
+				$this->render_handoff_panel( $handoff );
+			}
+			?>
 
 			<section class="linkprobe-panel">
 				<h2><?php esc_html_e( 'Results', 'upaccn-content-link-health-check' ); ?></h2>
@@ -237,6 +304,18 @@ final class Admin_Page {
 			<?php $this->pro_notice->render(); ?>
 		</div>
 		<?php
+	}
+
+	/** AJAX: build a closed-schema remediation handoff preview. @return void */
+	public function ajax_handoff(): void {
+		$this->authorize_ajax();
+		$options = array(
+			'include_review'       => isset( $_POST['include_review'] ) && '1' === sanitize_key( wp_unslash( $_POST['include_review'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+			'include_items'        => isset( $_POST['include_items'] ) && '1' === sanitize_key( wp_unslash( $_POST['include_items'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+			'include_public_hosts' => isset( $_POST['include_public_hosts'] ) && '1' === sanitize_key( wp_unslash( $_POST['include_public_hosts'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+			'include_attribution'  => isset( $_POST['include_attribution'] ) && '1' === sanitize_key( wp_unslash( $_POST['include_attribution'] ) ), // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified by authorize_ajax() immediately above.
+		);
+		wp_send_json_success( $this->handoff->build( $this->runner->current(), $options ) );
 	}
 
 	/** AJAX: start scan. @return void */
@@ -661,6 +740,79 @@ final class Admin_Page {
 			'pending'  => __( 'Waiting', 'upaccn-content-link-health-check' ),
 		);
 		return $labels[ $status ] ?? __( 'Unknown', 'upaccn-content-link-health-check' );
+	}
+
+	/**
+	 * Render the collapsible remediation handoff panel with live preview before sharing.
+	 *
+	 * @param array<string,mixed> $handoff Built handoff payload.
+	 * @return void
+	 */
+	private function render_handoff_panel( array $handoff ): void {
+		$options  = isset( $handoff['options'] ) && is_array( $handoff['options'] ) ? $handoff['options'] : Handoff_Builder::default_options();
+		$items_on = ! empty( $options['include_items'] );
+		$hosts_on = ! empty( $options['include_public_hosts'] );
+		$attr_on  = ! empty( $options['include_attribution'] );
+		$meta     = array(
+			__( 'Closed summary only (fixed labels and counts)', 'upaccn-content-link-health-check' ),
+			$attr_on
+				? __( 'Attribution footer on', 'upaccn-content-link-health-check' )
+				: __( 'Attribution footer off', 'upaccn-content-link-health-check' ),
+		);
+		?>
+		<section class="linkprobe-panel linkprobe-handoff" id="linkprobe-handoff-panel" aria-labelledby="linkprobe-handoff-heading">
+			<details class="linkprobe-handoff-details" id="linkprobe-handoff-details">
+				<summary class="linkprobe-handoff-summary" id="linkprobe-handoff-heading">
+					<span class="linkprobe-handoff-summary-title"><?php esc_html_e( 'Shareable remediation summary', 'upaccn-content-link-health-check' ); ?></span>
+					<span class="linkprobe-handoff-summary-desc"><?php esc_html_e( 'Defaults to aggregate counts and fixed labels only—no site identity, URLs, paths, post titles, or diagnostic logs.', 'upaccn-content-link-health-check' ); ?></span>
+				</summary>
+				<div class="linkprobe-handoff-body">
+					<fieldset class="linkprobe-handoff-options">
+						<legend class="screen-reader-text"><?php esc_html_e( 'Handoff scope and opt-in detail controls', 'upaccn-content-link-health-check' ); ?></legend>
+						<div class="linkprobe-handoff-option-card">
+							<label class="linkprobe-handoff-option-label">
+								<input type="checkbox" class="linkprobe-handoff-option" name="include_review" id="linkprobe-handoff-include-review" value="1" <?php checked( ! empty( $options['include_review'] ) ); ?> />
+								<span><?php esc_html_e( 'Include redirects, retry, and unknown buckets', 'upaccn-content-link-health-check' ); ?></span>
+							</label>
+							<p class="linkprobe-handoff-option-hint"><?php esc_html_e( 'Uncheck for a Broken-only summary. Counts and fixed labels only.', 'upaccn-content-link-health-check' ); ?></p>
+						</div>
+						<div class="linkprobe-handoff-option-card">
+							<label class="linkprobe-handoff-option-label">
+								<input type="checkbox" class="linkprobe-handoff-option" name="include_items" id="linkprobe-handoff-include-items" value="1" <?php checked( $items_on ); ?> />
+								<span><?php esc_html_e( 'Include opaque item checklist (admin-only detail)', 'upaccn-content-link-health-check' ); ?></span>
+							</label>
+							<p class="linkprobe-handoff-option-hint"><?php esc_html_e( 'Privacy notice: adds local Link #ID and public Post #ID references with HTTP codes for WordPress admins. Never includes URLs, paths, post titles, or raw logs.', 'upaccn-content-link-health-check' ); ?></p>
+						</div>
+						<div class="linkprobe-handoff-option-card">
+							<label class="linkprobe-handoff-option-label">
+								<input type="checkbox" class="linkprobe-handoff-option" name="include_public_hosts" id="linkprobe-handoff-include-public-hosts" value="1" <?php checked( $hosts_on ); ?> <?php disabled( ! $items_on ); ?> />
+								<span><?php esc_html_e( 'Include external destination domains only (requires checklist)', 'upaccn-content-link-health-check' ); ?></span>
+							</label>
+							<p class="linkprobe-handoff-option-hint"><?php esc_html_e( 'Privacy notice: exposes public external hostnames only (for example, example.org). Always omits your site domain, private/IP hosts, paths, queries, fragments, and credentials.', 'upaccn-content-link-health-check' ); ?></p>
+						</div>
+						<div class="linkprobe-handoff-option-card">
+							<label class="linkprobe-handoff-option-label">
+								<input type="checkbox" class="linkprobe-handoff-option" name="include_attribution" id="linkprobe-handoff-include-attribution" value="1" <?php checked( $attr_on ); ?> />
+								<span><?php esc_html_e( 'Include tool attribution footer (optional)', 'upaccn-content-link-health-check' ); ?></span>
+							</label>
+							<p class="linkprobe-handoff-option-hint"><?php esc_html_e( 'Off by default. Adds one link to this free plugin on WordPress.org with no tracking parameters.', 'upaccn-content-link-health-check' ); ?></p>
+						</div>
+					</fieldset>
+
+					<p class="linkprobe-handoff-meta" id="linkprobe-handoff-meta"><?php echo esc_html( implode( ' · ', $meta ) ); ?></p>
+
+					<label class="linkprobe-handoff-preview-label" for="linkprobe-handoff-text"><?php esc_html_e( 'Preview before sharing (exact plain text / Markdown copied or exported to standalone PDF)', 'upaccn-content-link-health-check' ); ?></label>
+					<textarea id="linkprobe-handoff-text" class="large-text code linkprobe-handoff-preview" readonly rows="13"><?php echo esc_textarea( (string) ( $handoff['plain_text'] ?? '' ) ); ?></textarea>
+
+					<div class="linkprobe-handoff-actions">
+						<button type="button" class="button button-primary" id="linkprobe-handoff-copy"><?php esc_html_e( 'Copy summary', 'upaccn-content-link-health-check' ); ?></button>
+						<button type="button" class="button" id="linkprobe-handoff-download-pdf"><?php esc_html_e( 'Download PDF', 'upaccn-content-link-health-check' ); ?></button>
+						<span class="linkprobe-handoff-status" id="linkprobe-handoff-status" role="status" aria-live="polite"></span>
+					</div>
+				</div>
+			</details>
+		</section>
+		<?php
 	}
 
 	/**

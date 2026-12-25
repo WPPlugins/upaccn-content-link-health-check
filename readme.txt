@@ -4,7 +4,7 @@ Tags: broken links, link checker, broken link checker, 404, redirects
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -39,6 +39,7 @@ One blocked or rate-limited request is never presented as proof that a page disa
 * **Missing images.** Image sources (`<img src>`) in your content are checked too.
 * **Recheck one link** after you fix it, without rescanning the whole site.
 * **Ignore** a link you know is fine, such as a page behind a login, and it stays ignored after fresh scans.
+* **Shareable remediation summary.** Preview, copy (plain text/Markdown), or download a standalone client-side PDF with neutral fixed metadata (counts, HTTP codes, and fixed action labels only—no site identity, admin URL, paths, post titles, or diagnostic logs by default). Admin-only opaque item references (`Link #ID` / `Post #ID`), public external domains, and the optional WordPress.org attribution footer are all off unless explicitly checked.
 * **Read-only.** It never edits posts, unlinks URLs or creates redirects behind your back.
 * **Clean uninstall.** Scan data lives in two small local tables that are removed on uninstall.
 
@@ -106,6 +107,10 @@ Yes. Images inserted in post content (`<img src>`) are checked like links. Image
 
 Click **Ignore** next to it. Ignored links are not requested again and do not appear under Needs attention, including after a fresh scan. Open the **Ignored** filter and click **Stop ignoring** to check one again.
 
+= Can I share a remediation summary with an editor or client? =
+
+Yes. After a scan finishes, open **Shareable remediation summary** (or click **Share handoff**). By default, the live preview, copied plain text/Markdown, and downloaded standalone PDF use a strictly closed schema with neutral fixed PDF metadata: fixed status/action labels, UTC scan time, coverage counts, and HTTP status-code aggregates only—no site name or host, no `wp-admin` page URL, no URLs or paths, no query strings, no post titles or permalinks, and no raw diagnostic text. If you are sharing with a teammate who has WordPress admin access, you can explicitly opt in per export to an opaque item checklist (`Link #ID` and public `Post #ID` references, up to 50 rows) and optionally public external destination hostnames (never your own site, private/IP hosts, paths, queries, or raw logs). The tool attribution footer is independent and off by default. For bulk CSV exports across the whole site or scheduled email alerts, see the optional Pro add-on.
+
 = Is there a Pro version? =
 
 Yes. The free plugin is complete for manual scans and will stay free. The separate Pro add-on adds scheduled scans, scan history and comparison, an email naming the posts when new broken links appear, a list of posts to fix, CSV export and WP-CLI commands. The small Pro card on the scan screen can be hidden with one click, and the free plugin never asks for a license.
@@ -118,10 +123,20 @@ Yes. The free plugin is complete for manual scans and will stay free. The separa
 
 == Upgrade Notice ==
 
+= 2.1.0 =
+Adds a local, closed-schema Shareable remediation summary (copy plain text/Markdown or download standalone client-side PDF with neutral metadata) with explicit opt-in opaque item details. No new external requests or settings; existing scan data and Pro compatibility are unchanged.
+
 = 2.0.0 =
 Follows redirects to the final page, so a redirect to a missing page is now reported as Broken. Also checks images and lets you ignore links. Run a fresh scan after updating.
 
 == Changelog ==
+
+= 2.1.0 =
+* New: Shareable remediation summary—preview, copy as plain text/Markdown, or download a standalone client-side PDF with neutral fixed metadata, coverage counts, and HTTP status-code aggregates.
+* Privacy: default exports contain only allowlisted fixed labels, UTC timestamps, numeric counts, and HTTP codes—never site name/host, browser page title/admin URL, target URLs, paths, queries, post titles/permalinks, private/password-protected posts, or raw diagnostic logs.
+* Opt-in admin detail: explicit per-export toggles with clear privacy notices add opaque local item references (`Link #ID` and public `Post #ID`, up to 50 rows) and optionally public external destination hostnames only (still excluding own/private/IP hosts, paths, queries, credentials, titles, and raw logs).
+* Compliance: 100% local generation with zero outbound requests or telemetry; optional WordPress.org attribution footer is independent and off by default.
+* Compatibility: preserves all existing tables, options, add-on hooks, local admin diagnostic workflow, and Pro CSV/scheduled features.
 
 = 2.0.0 =
 * New: redirects are followed up to five hops. A link that redirects to a missing page is now Broken instead of a harmless Redirect, and loops are flagged.

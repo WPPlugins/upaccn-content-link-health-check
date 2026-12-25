@@ -63,7 +63,8 @@ final class Plugin {
 		$ignored    = new Ignore_List();
 		$runner     = new Scan_Runner( $repository, $scanner, $checker, $ignored );
 		$pro_notice = new Pro_Notice();
-		$admin      = new Admin_Page( $repository, $runner, $pro_notice );
+		$handoff    = new Handoff_Builder( $repository );
+		$admin      = new Admin_Page( $repository, $runner, $pro_notice, $handoff );
 
 		$admin->register();
 		$pro_notice->register();

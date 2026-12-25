@@ -62,3 +62,29 @@
 .linkprobe-row-actions .button-link { margin-left: 8px; }
 .linkprobe-row-error { color: #b32d2e; font-size: 12px; margin: 6px 0 0; white-space: normal; }
 .linkprobe-empty { color: #50575e; }
+
+.linkprobe-handoff { padding: 0; }
+.linkprobe-handoff-details { padding: 0; }
+.linkprobe-handoff-summary { align-items: baseline; cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding: 14px 18px; }
+.linkprobe-handoff-summary::-webkit-details-marker { display: none; }
+.linkprobe-handoff-summary::before { border-bottom: 5px solid transparent; border-left: 7px solid #50575e; border-top: 5px solid transparent; content: ""; display: inline-block; flex: 0 0 auto; height: 0; margin-right: 2px; transition: transform .15s ease; width: 0; }
+.linkprobe-handoff-details[open] > .linkprobe-handoff-summary::before { transform: rotate(90deg); }
+.linkprobe-handoff-summary:focus-visible { outline: 2px solid #2271b1; outline-offset: -2px; }
+.linkprobe-handoff-summary-title { color: #1d2327; font-size: 14px; font-weight: 600; }
+.linkprobe-handoff-summary-desc { color: #50575e; font-size: 13px; }
+.linkprobe-handoff-body { border-top: 1px solid #dcdcde; padding: 16px 18px 18px; }
+.linkprobe-handoff-options { border: 0; display: grid; gap: 12px 16px; grid-template-columns: repeat(2, minmax(240px, 1fr)); margin: 0 0 14px; padding: 0; }
+.linkprobe-handoff-option-card { background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 3px; padding: 10px 12px; }
+.linkprobe-handoff-option-label { align-items: flex-start; color: #1d2327; display: flex; font-weight: 600; gap: 6px; margin: 0; }
+.linkprobe-handoff-option-label input { margin-top: 2px; }
+.linkprobe-handoff-option-hint { color: #50575e; font-size: 12px; line-height: 1.45; margin: 6px 0 0 22px !important; }
+.linkprobe-handoff-meta { background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 3px; color: #3c434a; font-size: 12px; margin: 0 0 12px !important; padding: 8px 12px; }
+.linkprobe-handoff-preview-label { color: #1d2327; display: block; font-weight: 600; margin-bottom: 6px; }
+.linkprobe-handoff-preview { background: #fbfbfc; color: #1d2327; font-size: 12px; line-height: 1.5; max-width: 100%; resize: vertical; }
+.linkprobe-handoff-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.linkprobe-handoff-status { color: #1e6530; font-size: 13px; font-weight: 500; }
+.linkprobe-handoff-status.is-error { color: #8a2424; }
+
+@media (max-width: 782px) {
+	.linkprobe-handoff-options { grid-template-columns: 1fr; }
+}

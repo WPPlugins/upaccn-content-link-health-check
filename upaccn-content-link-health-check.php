@@ -3,7 +3,7 @@
  * Plugin Name:       ModelGain Content Link Health Check – Broken Link Checker
  * Plugin URI:        https://modelgain.com/products/content-link-health-check/
  * Description:       Scan WordPress content for broken and redirected links locally, with clear source pages and retry-aware diagnostics.
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 6.9
  * Requires PHP:      7.4
  * Author:            ModelGain
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'ADTODO_LINKPROBE_FILE', __FILE__ );
-define( 'ADTODO_LINKPROBE_VERSION', '2.0.0' );
+define( 'ADTODO_LINKPROBE_VERSION', '2.1.0' );
 
 require_once __DIR__ . '/src/class-installer.php';
 require_once __DIR__ . '/src/class-url-normalizer.php';
@@ -30,6 +30,7 @@ require_once __DIR__ . '/src/class-http-checker.php';
 require_once __DIR__ . '/src/class-ignore-list.php';
 require_once __DIR__ . '/src/class-scan-runner.php';
 require_once __DIR__ . '/src/class-pro-notice.php';
+require_once __DIR__ . '/src/class-handoff-builder.php';
 require_once __DIR__ . '/src/class-admin-page.php';
 require_once __DIR__ . '/src/class-plugin.php';
 
